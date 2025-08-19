@@ -37,7 +37,7 @@
         }
         
         /* Animation for feedback text */
-        #feedbackText, #speedUpText, #narrowerBlockText, #newRecordText, #windyText {
+        #feedbackText, #speedUpText, #narrowerBlockText, #newRecordText, #windyText, #comboText {
             position: absolute;
             pointer-events: none;
             text-shadow: 2px 2px 4px rgba(0,0,0,0.8);
@@ -188,6 +188,7 @@
     <div class="absolute top-4 right-4 flex space-x-2 z-50">
         <button id="musicToggle" class="audio-btn text-xs bg-gray-700 px-2 py-1 rounded">Music: ON</button>
         <button id="sfxToggle" class="audio-btn text-xs bg-gray-700 px-2 py-1 rounded">SFX: ON</button>
+        <button id="resetButton" class="audio-btn text-xs bg-red-700 px-2 py-1 rounded">Reset</button>
     </div>
 
     <!-- Main UI -->
@@ -217,6 +218,7 @@
             <div id="narrowerBlockText" style="color: #ECC94B;"></div>
             <div id="newRecordText" style="color: #FFD700;"></div>
             <div id="windyText" style="color: #90cdf4;"></div>
+            <div id="comboText" style="color: #f6ad55;"></div>
 
             <div id="powerupModal" class="absolute inset-0 flex-col items-center justify-center p-4 modal hidden">
                 <h2 class="text-white text-2xl mb-4 ui-element">Choose an Upgrade!</h2>
@@ -229,15 +231,22 @@
                  <p id="newRecordMessage" class="text-yellow-300 text-lg mb-4 hidden">✨ New Record! ✨</p>
                  <p class="text-white text-lg mb-4 ui-element">Coins Earned: <span id="coinsEarned">0</span></p>
                  <button id="storeButton" class="w-full max-w-xs p-3 bg-yellow-500 text-white rounded-lg powerup-btn text-lg mb-2">Spend Coins 🪙</button>
-                 <button id="restartButton" class="w-full max-w-xs p-3 bg-blue-600 text-white rounded-lg powerup-btn text-lg mb-4">Play Again</button>
+                 <button id="playAgainButtonGO" class="w-full max-w-xs p-3 bg-blue-600 text-white rounded-lg powerup-btn text-lg mb-4">Play Again</button>
             </div>
 
             <div id="storeModal" class="absolute inset-0 flex-col items-center justify-center p-4 modal hidden">
                 <h2 class="text-white text-2xl mb-4 ui-element">Upgrades Store</h2>
-                <div id="storeItems" class="w-full flex flex-col space-y-3 text-xs">
-                    <!-- Store items will be generated here -->
+                <div id="storeItems" class="w-full flex flex-col space-y-3 text-xs"></div>
+                <button id="playAgainButtonStore" class="w-full max-w-xs p-3 bg-blue-600 text-white rounded-lg powerup-btn text-lg mt-4">Play Again</button>
+            </div>
+
+            <div id="resetConfirmModal" class="absolute inset-0 flex-col items-center justify-center p-4 modal hidden">
+                <h2 class="text-white text-xl mb-4 ui-element">Reset Progress?</h2>
+                <p class="text-gray-400 text-xs mb-4">This will erase all scores, coins, and upgrades.</p>
+                <div class="flex space-x-4">
+                    <button id="confirmResetButton" class="w-full max-w-xs p-3 bg-red-600 text-white rounded-lg powerup-btn text-lg">Confirm</button>
+                    <button id="cancelResetButton" class="w-full max-w-xs p-3 bg-gray-600 text-white rounded-lg powerup-btn text-lg">Cancel</button>
                 </div>
-                <button id="playAgainButton" class="w-full max-w-xs p-3 bg-blue-600 text-white rounded-lg powerup-btn text-lg mt-4">Play Again</button>
             </div>
         </div>
 
@@ -266,12 +275,14 @@
         const coinsElement = document.getElementById('coins');
         const musicToggleButton = document.getElementById('musicToggle');
         const sfxToggleButton = document.getElementById('sfxToggle');
+        const resetButton = document.getElementById('resetButton');
         const instructionOverlay = document.getElementById('instructionOverlay');
         const feedbackText = document.getElementById('feedbackText');
         const speedUpText = document.getElementById('speedUpText');
         const narrowerBlockText = document.getElementById('narrowerBlockText');
         const newRecordText = document.getElementById('newRecordText');
         const windyText = document.getElementById('windyText');
+        const comboText = document.getElementById('comboText');
         const windOverlay = document.getElementById('wind-overlay');
         const monsterHealthBar = document.getElementById('monsterHealthBar');
         const monsterHealthText = document.getElementById('monsterHealthText');
@@ -284,11 +295,14 @@
         const finalScore = document.getElementById('finalScore');
         const newRecordMessage = document.getElementById('newRecordMessage');
         const coinsEarned = document.getElementById('coinsEarned');
-        const restartButton = document.getElementById('restartButton');
+        const restartButton = document.getElementById('playAgainButtonGO');
         const storeButton = document.getElementById('storeButton');
         const storeModal = document.getElementById('storeModal');
         const storeItems = document.getElementById('storeItems');
-        const playAgainButton = document.getElementById('playAgainButton');
+        const playAgainButtonStore = document.getElementById('playAgainButtonStore');
+        const resetConfirmModal = document.getElementById('resetConfirmModal');
+        const confirmResetButton = document.getElementById('confirmResetButton');
+        const cancelResetButton = document.getElementById('cancelResetButton');
 
         // --- Game State & Config ---
         let score = 0, highScore = 0, maxHeight = 0, totalCoins = 0;
@@ -299,6 +313,7 @@
         let perfectPlacementActive = false;
         let animationFrameId;
         let hasSurpassedHighscoreLine = false;
+        let perfectCombo = 0;
         
         // --- XP & Leveling ---
         let currentXP = 0, xpToNextLevel = 10, level = 1;
@@ -309,6 +324,7 @@
         let attackUpgrades = 0;
         let startingAttackUpgrades = 0;
         let coinMultiplier = 1.0;
+        let baseWidthBonus = 0;
 
         // --- Difficulty Scaling ---
         const INITIAL_SWING_SPEED = 1.5;
@@ -446,14 +462,17 @@
             const container = canvas.parentElement;
             canvas.width = container.clientWidth; canvas.height = container.clientHeight;
             tower = [];
-            const base = new Block(canvas.width / 2 - INITIAL_BASE_WIDTH / 2, canvas.height - blockHeight, INITIAL_BASE_WIDTH, blockHeight, '#4a5568');
+            const currentBaseWidth = INITIAL_BASE_WIDTH + baseWidthBonus;
+            const base = new Block(canvas.width / 2 - currentBaseWidth / 2, canvas.height - blockHeight, currentBaseWidth, blockHeight, '#4a5568');
             tower.push(base);
             score = 0; scoreElement.textContent = score;
             cameraY = 0; perfectPlacementActive = false; hasSurpassedHighscoreLine = false;
-            swingTime = 0; swingSpeed = INITIAL_SWING_SPEED; blockWidth = INITIAL_BASE_WIDTH;
+            swingTime = 0; swingSpeed = INITIAL_SWING_SPEED; blockWidth = currentBaseWidth;
             blockWidthMultiplier = 1.0;
             currentXP = 0; level = 1; xpToNextLevel = INITIAL_XP_TO_NEXT_LEVEL * xpMultiplier;
-            attackMultiplier = 1.0; attackUpgrades = startingAttackUpgrades;
+            attackMultiplier = 1.0 + (startingAttackUpgrades * 0.2); 
+            attackUpgrades = startingAttackUpgrades;
+            perfectCombo = 0;
             if (attackUpgrades > 0) {
                  sword.style.opacity = '1';
                  sword.style.height = `${30 + attackUpgrades * 5}px`;
@@ -476,7 +495,7 @@
 
         function spawnNewBlock() {
             const calculatedWidth = blockWidth * blockWidthMultiplier;
-            const cappedWidth = Math.min(calculatedWidth, INITIAL_BASE_WIDTH);
+            const cappedWidth = Math.min(calculatedWidth, INITIAL_BASE_WIDTH + baseWidthBonus);
             const actualWidth = Math.max(MIN_BLOCK_WIDTH, cappedWidth);
             swingingBlock = new SwingingBlock(0, 0, actualWidth, blockHeight, `hsl(${Math.random() * 360}, 70%, 70%)`);
             swingingBlock.update(0); gameState = 'swinging';
@@ -535,6 +554,7 @@
             } else {
                 finalWidth = overlap; finalX = Math.max(swingingBlock.x, topOfTower.x);
             }
+            finalWidth = Math.max(MIN_BLOCK_WIDTH, finalWidth);
             const finalY = topOfTower.y - swingingBlock.height;
             const finalColor = swingingBlock.color;
             const newTowerBlock = new Block(finalX, finalY, finalWidth, blockHeight, finalColor);
@@ -556,14 +576,28 @@
         function addXP(precision, block, baseWidth) {
             const thresholds = getPrecisionThresholds(baseWidth);
             let xpGained = 0;
-            if (precision > thresholds.perfect) xpGained = 10;
+            let isPerfect = false;
+            if (precision > thresholds.perfect) { xpGained = 10; isPerfect = true; }
             else if (precision > 0.8) xpGained = 5;
             else if (precision > 0.6) xpGained = 2;
             else xpGained = 1;
             
-            const finalAttack = Math.ceil(xpGained * attackMultiplier);
-            currentXP += finalAttack;
-            showPlacementFeedback(precision, block, finalAttack, thresholds);
+            let comboAttack = 0;
+            if (isPerfect) {
+                perfectCombo++;
+                if (perfectCombo > 1) {
+                    const comboBonus = perfectCombo * 2;
+                    comboAttack = Math.ceil(comboBonus * attackMultiplier);
+                    showComboFeedback(block, perfectCombo, comboAttack);
+                    block.width = Math.min(block.width * 1.05, INITIAL_BASE_WIDTH + baseWidthBonus);
+                }
+            } else {
+                perfectCombo = 0;
+            }
+
+            const baseAttack = Math.ceil(xpGained * attackMultiplier);
+            currentXP += (baseAttack + comboAttack);
+            showPlacementFeedback(precision, block, baseAttack, thresholds);
             
             if (currentXP >= xpToNextLevel) {
                 level++;
@@ -621,7 +655,7 @@
         function updateXPBar() {
             const percentage = 100 - (currentXP / xpToNextLevel) * 100;
             monsterHealthBar.style.width = `${Math.max(0, percentage)}%`;
-            monsterHealthText.textContent = `❤️ MONSTER HP: ${Math.max(0, xpToNextLevel - currentXP)} / ${xpToNextLevel}`;
+            monsterHealthText.textContent = `❤️ MONSTER HP: ${Math.round(Math.max(0, xpToNextLevel - currentXP))} / ${Math.round(xpToNextLevel)}`;
         }
 
         function showPlacementFeedback(precision, block, xpGained, thresholds) {
@@ -639,6 +673,16 @@
             feedbackText.style.top = `${screenY}px`;
             feedbackText.classList.add('animate-feedback');
             setTimeout(() => feedbackText.classList.remove('animate-feedback'), 1500);
+        }
+        
+        function showComboFeedback(block, count, bonus) {
+            comboText.textContent = `Combo x${count} +${bonus} ATK`;
+            const screenX = block.x + block.width / 2;
+            const screenY = block.y + cameraY - 60;
+            comboText.style.left = `${screenX}px`;
+            comboText.style.top = `${screenY}px`;
+            comboText.classList.add('animate-feedback');
+            setTimeout(() => comboText.classList.remove('animate-feedback'), 1500);
         }
 
         function showSpeedUpFeedback() {
@@ -680,7 +724,7 @@
         function showNewRecordFeedback(block) {
             newRecordText.textContent = 'New Record!';
             const screenX = block.x + block.width / 2;
-            const screenY = block.y + cameraY - 30;
+            const screenY = block.y + cameraY - 50;
             newRecordText.style.left = `${screenX}px`;
             newRecordText.style.top = `${screenY}px`;
             newRecordText.classList.add('animate-feedback');
@@ -725,7 +769,10 @@
             } else {
                 newRecordMessage.classList.add('hidden');
             }
-            coinsEarned.textContent = Math.floor(score / 10 * coinMultiplier);
+            const earned = Math.floor(score / 10 * coinMultiplier);
+            coinsEarned.textContent = earned;
+            totalCoins += earned;
+            coinsElement.textContent = totalCoins;
             gameOverScreen.classList.remove('hidden'); 
             gameOverScreen.classList.add('flex');
         }
@@ -739,6 +786,7 @@
             xpMultiplier = parseFloat(localStorage.getItem('rogueliteStacker_xpMultiplier')) || 1.0;
             startingAttackUpgrades = parseInt(localStorage.getItem('rogueliteStacker_startingAttack')) || 0;
             coinMultiplier = parseFloat(localStorage.getItem('rogueliteStacker_coinMultiplier')) || 1.0;
+            baseWidthBonus = parseInt(localStorage.getItem('rogueliteStacker_baseWidthBonus')) || 0;
             
             highScoreElement.textContent = highScore;
             maxHeightElement.textContent = maxHeight;
@@ -757,8 +805,8 @@
                 localStorage.setItem('rogueliteStacker_maxHeight', currentHeight);
             }
             const earned = Math.floor(score / 10 * coinMultiplier);
-            totalCoins += earned;
-            localStorage.setItem('rogueliteStacker_totalCoins', totalCoins);
+            const newTotalCoins = (parseInt(localStorage.getItem('rogueliteStacker_totalCoins')) || 0) + earned;
+            localStorage.setItem('rogueliteStacker_totalCoins', newTotalCoins);
         }
 
         function updateMonsterVisuals() {
@@ -789,7 +837,7 @@
                 tower.push(newBase);
                 blockWidth = newBase.width;
             }},
-            { id: 'increaseAttack', text: '⚔️ Increase Attack', apply: () => { 
+            { id: 'increaseAttack', text: () => attackUpgrades > 0 ? '⚔️ Upgrade Sword (+ATK)' : '⚔️ Get Sword (+ATK)', apply: () => { 
                 attackMultiplier += 0.2;
                 attackUpgrades++;
                 sword.style.opacity = '1';
@@ -809,7 +857,7 @@
             selectedPowerups.forEach(powerup => {
                 const button = document.createElement('button');
                 button.className = 'w-full p-3 bg-blue-600 text-white rounded-lg powerup-btn text-sm';
-                button.textContent = powerup.text;
+                button.textContent = typeof powerup.text === 'function' ? powerup.text() : powerup.text;
                 button.onclick = () => selectPowerup(powerup);
                 powerupOptionsContainer.appendChild(button);
             });
@@ -853,6 +901,16 @@
                     coinMultiplier += 0.1;
                     localStorage.setItem('rogueliteStacker_coinMultiplier', coinMultiplier);
                 }
+            },
+            sturdyFoundation: {
+                name: "🏗️ Sturdy Foundation",
+                description: "Permanently increase the initial base width.",
+                baseCost: 120,
+                costMultiplier: 1.6,
+                purchase: () => {
+                    baseWidthBonus += 10;
+                    localStorage.setItem('rogueliteStacker_baseWidthBonus', baseWidthBonus);
+                }
             }
         };
 
@@ -871,6 +929,7 @@
                 if (key === 'monsterBane') level = Math.round((1 - xpMultiplier) / 0.05);
                 else if (key === 'warriorStart') level = startingAttackUpgrades;
                 else if (key === 'coinFinder') level = Math.round((coinMultiplier - 1) / 0.1);
+                else if (key === 'sturdyFoundation') level = baseWidthBonus / 10;
 
                 const cost = Math.floor(perk.baseCost * Math.pow(perk.costMultiplier, level));
 
@@ -879,7 +938,7 @@
                 
                 const textDiv = document.createElement('div');
                 textDiv.className = 'text-left flex-grow min-w-0';
-                textDiv.innerHTML = `<p>${perk.name} (Lvl ${level})</p><p class="text-gray-400 text-xs">${perk.description}</p>`;
+                textDiv.innerHTML = `<p>${perk.name} <span class="whitespace-nowrap">(Lvl ${level})</span></p><p class="text-gray-400 text-xs">${perk.description}</p>`;
                 
                 const buyButton = document.createElement('button');
                 buyButton.className = 'store-btn bg-green-600 px-3 py-1 rounded ml-2 flex-shrink-0';
@@ -907,8 +966,29 @@
         canvas.addEventListener('touchstart', (e) => { e.preventDefault(); handleInput(); });
         window.addEventListener('keydown', (e) => { if (e.code === 'Space') handleInput(); });
         restartButton.addEventListener('click', init);
-        playAgainButton.addEventListener('click', init);
+        playAgainButtonStore.addEventListener('click', init);
         storeButton.addEventListener('click', openStore);
+        
+        resetButton.addEventListener('click', () => {
+            resetConfirmModal.classList.remove('hidden');
+            resetConfirmModal.classList.add('flex');
+        });
+        cancelResetButton.addEventListener('click', () => {
+            resetConfirmModal.classList.add('hidden');
+            resetConfirmModal.classList.remove('flex');
+        });
+        confirmResetButton.addEventListener('click', () => {
+            localStorage.removeItem('rogueliteStacker_highScore');
+            localStorage.removeItem('rogueliteStacker_maxHeight');
+            localStorage.removeItem('rogueliteStacker_totalCoins');
+            localStorage.removeItem('rogueliteStacker_xpMultiplier');
+            localStorage.removeItem('rogueliteStacker_startingAttack');
+            localStorage.removeItem('rogueliteStacker_coinMultiplier');
+            localStorage.removeItem('rogueliteStacker_baseWidthBonus');
+            resetConfirmModal.classList.add('hidden');
+            resetConfirmModal.classList.remove('flex');
+            init();
+        });
         
         musicToggleButton.addEventListener('click', () => {
             musicMuted = !musicMuted;
