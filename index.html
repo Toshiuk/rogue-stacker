@@ -1,0 +1,930 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Rogue Stacker</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+        body {
+            font-family: 'Press Start 2P', cursive;
+            overflow: hidden;
+            touch-action: none;
+        }
+        canvas {
+            background-color: #1a202c;
+            display: block;
+            touch-action: none;
+        }
+        .ui-element {
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+        }
+        .modal {
+            background-color: rgba(0, 0, 0, 0.8);
+            border: 2px solid #4a5568;
+        }
+        .powerup-btn, .audio-btn, .store-btn {
+            transition: all 0.2s ease-in-out;
+        }
+        .powerup-btn:hover, .audio-btn:hover, .store-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 8px rgba(0,0,0,0.4);
+        }
+        .store-btn:disabled {
+            background-color: #4a5568;
+            cursor: not-allowed;
+        }
+        
+        /* Animation for feedback text */
+        #feedbackText, #speedUpText, #narrowerBlockText, #newRecordText, #windyText {
+            position: absolute;
+            pointer-events: none;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.8);
+            font-size: 1.25rem;
+            opacity: 0;
+            transform: translateX(-50%);
+        }
+        .animate-feedback {
+            animation: floatUpFadeOut 1.5s ease-out forwards;
+        }
+        @keyframes floatUpFadeOut {
+            0% { opacity: 1; transform: translateX(-50%) translateY(0); }
+            100% { opacity: 0; transform: translateX(-50%) translateY(-50px); }
+        }
+        /* XP Bar styles */
+        .xp-bar-container {
+            background-color: #4a5568;
+            border-radius: 5px;
+            overflow: hidden;
+            margin: 8px auto 0;
+            width: 80%;
+            height: 20px;
+            border: 2px solid #718096;
+        }
+        .xp-bar-fill {
+            background-color: #e53e3e;
+            height: 100%;
+            transition: width 0.5s ease-in-out;
+        }
+        .xp-bar-text {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 10px;
+            color: white;
+            text-shadow: 1px 1px 2px black;
+            z-index: 10;
+        }
+        
+        /* Combat Window Styles */
+        .combat-window {
+            background: #2d3748;
+            border: 4px solid #4a5568;
+            position: relative;
+            overflow: hidden;
+        }
+        .hero-container, .monster {
+            width: 40px;
+            height: 40px;
+            position: absolute;
+            bottom: 10px;
+            transition: all 0.2s ease-out;
+        }
+        .hero-container { left: 20px; }
+        .hero { width: 100%; height: 100%; background-color: #63b3ed; transition: all 0.2s ease-out; }
+        .monster { right: 20px; background-color: #f56565; }
+
+        /* Hero Sword */
+        .sword {
+            position: absolute;
+            bottom: 5px;
+            left: 25px;
+            width: 10px;
+            height: 35px;
+            background-color: #a0aec0;
+            border: 1px solid #e2e8f0;
+            border-radius: 4px;
+            transform-origin: bottom left;
+            transition: all 0.3s ease-in-out;
+            opacity: 0;
+        }
+
+        /* Combat Animations */
+        .hero-attack .hero-container { animation: heroAttack 0.4s ease-in-out; }
+        .hero-attack .sword { animation: swordSwing 0.4s ease-in-out; }
+        @keyframes heroAttack {
+            50% { transform: translateX(30px); }
+        }
+        @keyframes swordSwing {
+            0% { transform: rotate(0deg); }
+            30% { transform: rotate(-40deg) translateX(-10px); }
+            70% { transform: rotate(80deg) translateX(20px) scale(1.3); }
+            100% { transform: rotate(0deg); }
+        }
+
+        .monster-hit { animation: monsterHit 0.3s; }
+        @keyframes monsterHit {
+            50% { transform: translateX(-10px); filter: brightness(3); }
+        }
+        .monster-slay { animation: monsterSlay 0.8s ease-in-out; }
+        @keyframes monsterSlay {
+            0% { transform: translateX(0); }
+            40% { transform: translateX(-80px) scale(1.4); }
+            60% { transform: translateX(-80px) scale(1.4); }
+            100% { transform: translateX(0); }
+        }
+        .monster-dead { animation: monsterDead 0.5s ease-out forwards; }
+        @keyframes monsterDead {
+            100% { opacity: 0; transform: scale(1.5) rotate(45deg); }
+        }
+        .monster-attack { animation: monsterAttack 0.4s ease-in-out; }
+        @keyframes monsterAttack {
+            50% { transform: translateX(-30px) scale(1.2); }
+        }
+        .hero-defeated .hero-container { animation: heroDefeated 0.5s ease-in forwards 0.3s; }
+        @keyframes heroDefeated {
+            100% { opacity: 0; transform: translateX(-100px) rotate(-90deg); }
+        }
+        
+        /* Wind Effect */
+        #wind-overlay {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            overflow: hidden;
+            opacity: 0;
+            transition: opacity 0.5s ease-in-out;
+        }
+        .wind-line {
+            position: absolute;
+            width: 80px;
+            height: 2px;
+            background: linear-gradient(to right, transparent, rgba(255,255,255,0.5));
+            animation: wind-blow 1s linear infinite;
+        }
+        @keyframes wind-blow {
+            0% { transform: translateX(-100px); }
+            100% { transform: translateX(500px); }
+        }
+        .wind-right .wind-line {
+            animation-name: wind-blow;
+        }
+        .wind-left .wind-line {
+            animation-name: wind-blow-left;
+            background: linear-gradient(to left, transparent, rgba(255,255,255,0.5));
+        }
+        @keyframes wind-blow-left {
+            0% { transform: translateX(500px); }
+            100% { transform: translateX(-100px); }
+        }
+
+    </style>
+</head>
+<body class="bg-gray-900 flex flex-col items-center justify-center h-screen m-0 p-4">
+    <!-- Audio Toggles -->
+    <div class="absolute top-4 right-4 flex space-x-2 z-50">
+        <button id="musicToggle" class="audio-btn text-xs bg-gray-700 px-2 py-1 rounded">Music: ON</button>
+        <button id="sfxToggle" class="audio-btn text-xs bg-gray-700 px-2 py-1 rounded">SFX: ON</button>
+    </div>
+
+    <!-- Main UI -->
+    <div id="ui-container" class="w-full max-w-4xl text-center text-white p-4 ui-element">
+        <h1 class="text-3xl mb-2">Rogue Stacker</h1>
+        <div class="flex justify-around text-xs sm:text-sm mb-2">
+            <div class="flex flex-col items-center"><span>Score</span><span id="score">0</span></div>
+            <div class="flex flex-col items-center"><span>High Score</span><span id="highScore">0</span></div>
+            <div class="flex flex-col items-center"><span>Max Height</span><span id="maxHeight">0</span></div>
+            <div class="flex flex-col items-center"><span>Monsters Slain</span><span id="monstersSlain">0</span></div>
+            <div class="flex flex-col items-center"><span>Coins</span><span id="coins">0</span></div>
+        </div>
+    </div>
+
+    <!-- Game & Combat Container -->
+    <div class="w-full max-w-4xl flex flex-col md:flex-row items-center justify-center mb-8">
+        <!-- Game Container -->
+        <div class="relative w-full max-w-md aspect-[3/4] overflow-hidden rounded-lg mb-4 md:mb-0 md:mr-4">
+            <canvas id="gameCanvas"></canvas>
+            <div id="wind-overlay"></div>
+            <div id="instructionOverlay" class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-white text-center pointer-events-none ui-element">
+                <p class="text-xl">Click or Tap to Drop</p>
+            </div>
+            
+            <div id="feedbackText"></div>
+            <div id="speedUpText" style="color: #F56565;"></div>
+            <div id="narrowerBlockText" style="color: #ECC94B;"></div>
+            <div id="newRecordText" style="color: #FFD700;"></div>
+            <div id="windyText" style="color: #90cdf4;"></div>
+
+            <div id="powerupModal" class="absolute inset-0 flex-col items-center justify-center p-4 modal hidden">
+                <h2 class="text-white text-2xl mb-4 ui-element">Choose an Upgrade!</h2>
+                <div id="powerupOptions" class="w-full flex flex-col space-y-3"></div>
+            </div>
+
+            <div id="gameOverScreen" class="absolute inset-0 flex-col items-center justify-center p-4 hidden" style="background-color: rgba(0, 0, 0, 0.7);">
+                 <h2 class="text-white text-3xl mb-4 ui-element">Game Over</h2>
+                 <p class="text-white text-xl mb-2 ui-element">Final Score: <span id="finalScore">0</span></p>
+                 <p id="newRecordMessage" class="text-yellow-300 text-lg mb-4 hidden">✨ New Record! ✨</p>
+                 <p class="text-white text-lg mb-4 ui-element">Coins Earned: <span id="coinsEarned">0</span></p>
+                 <button id="storeButton" class="w-full max-w-xs p-3 bg-yellow-500 text-white rounded-lg powerup-btn text-lg mb-2">Spend Coins 🪙</button>
+                 <button id="restartButton" class="w-full max-w-xs p-3 bg-blue-600 text-white rounded-lg powerup-btn text-lg mb-4">Play Again</button>
+            </div>
+
+            <div id="storeModal" class="absolute inset-0 flex-col items-center justify-center p-4 modal hidden">
+                <h2 class="text-white text-2xl mb-4 ui-element">Upgrades Store</h2>
+                <div id="storeItems" class="w-full flex flex-col space-y-3 text-xs">
+                    <!-- Store items will be generated here -->
+                </div>
+                <button id="playAgainButton" class="w-full max-w-xs p-3 bg-blue-600 text-white rounded-lg powerup-btn text-lg mt-4">Play Again</button>
+            </div>
+        </div>
+
+        <!-- Combat Window -->
+        <div id="combatWindow" class="w-full max-w-md md:w-80 h-48 combat-window rounded-lg">
+            <div class="relative xp-bar-container mx-auto mt-2 w-11/12">
+                <div id="monsterHealthBar" class="xp-bar-fill" style="width: 100%;"></div>
+                <div id="monsterHealthText" class="xp-bar-text">MONSTER HP</div>
+            </div>
+            <div class="hero-container"><div class="hero"></div><div id="sword" class="sword"></div></div>
+            <div id="monster" class="monster"></div>
+        </div>
+    </div>
+
+
+    <script>
+    window.onload = function() {
+
+        // --- DOM Elements ---
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreElement = document.getElementById('score');
+        const highScoreElement = document.getElementById('highScore');
+        const maxHeightElement = document.getElementById('maxHeight');
+        const monstersSlainElement = document.getElementById('monstersSlain');
+        const coinsElement = document.getElementById('coins');
+        const musicToggleButton = document.getElementById('musicToggle');
+        const sfxToggleButton = document.getElementById('sfxToggle');
+        const instructionOverlay = document.getElementById('instructionOverlay');
+        const feedbackText = document.getElementById('feedbackText');
+        const speedUpText = document.getElementById('speedUpText');
+        const narrowerBlockText = document.getElementById('narrowerBlockText');
+        const newRecordText = document.getElementById('newRecordText');
+        const windyText = document.getElementById('windyText');
+        const windOverlay = document.getElementById('wind-overlay');
+        const monsterHealthBar = document.getElementById('monsterHealthBar');
+        const monsterHealthText = document.getElementById('monsterHealthText');
+        const combatWindow = document.getElementById('combatWindow');
+        const sword = document.getElementById('sword');
+        const monster = document.getElementById('monster');
+        const powerupModal = document.getElementById('powerupModal');
+        const powerupOptionsContainer = document.getElementById('powerupOptions');
+        const gameOverScreen = document.getElementById('gameOverScreen');
+        const finalScore = document.getElementById('finalScore');
+        const newRecordMessage = document.getElementById('newRecordMessage');
+        const coinsEarned = document.getElementById('coinsEarned');
+        const restartButton = document.getElementById('restartButton');
+        const storeButton = document.getElementById('storeButton');
+        const storeModal = document.getElementById('storeModal');
+        const storeItems = document.getElementById('storeItems');
+        const playAgainButton = document.getElementById('playAgainButton');
+
+        // --- Game State & Config ---
+        let score = 0, highScore = 0, maxHeight = 0, totalCoins = 0;
+        let swingingBlock, tower;
+        let gameState = 'swinging';
+        let cameraY = 0;
+        let hasInteracted = false;
+        let perfectPlacementActive = false;
+        let animationFrameId;
+        let hasSurpassedHighscoreLine = false;
+        
+        // --- XP & Leveling ---
+        let currentXP = 0, xpToNextLevel = 10, level = 1;
+        let xpMultiplier = 1.0;
+        const INITIAL_XP_TO_NEXT_LEVEL = 10;
+        const XP_LEVEL_MULTIPLIER = 1.5;
+        let attackMultiplier = 1.0;
+        let attackUpgrades = 0;
+        let startingAttackUpgrades = 0;
+        let coinMultiplier = 1.0;
+
+        // --- Difficulty Scaling ---
+        const INITIAL_SWING_SPEED = 1.5;
+        const SWING_SPEED_INCREASE_MAJOR = 0.25;
+        const BLOCK_NARROW_MULTIPLIER = 0.85;
+        let windEffect = 0;
+        let windDuration = 0;
+        const WIND_STRENGTH = 0.5;
+
+        // --- Animation State ---
+        let animStartTime = 0, startCameraY = 0;
+        const animDuration = 1500;
+
+        // --- Core Mechanics ---
+        let swingTime = 0, swingSpeed = INITIAL_SWING_SPEED;
+        const INITIAL_BASE_WIDTH = 120;
+        let blockWidth = 80, blockWidthMultiplier = 1.0, blockHeight = 30;
+        const GRAVITY = 0.1;
+        const MIN_BLOCK_WIDTH = 20;
+
+        // --- Web Audio API Sound Engine ---
+        let audioCtx;
+        let sfxMuted = false;
+        let musicMuted = false;
+        let musicScheduler;
+        const noteFrequencies = { 'C2': 65.41, 'E2': 82.41, 'G2': 98.00, 'A2': 110.00, 'C3': 130.81, 'D3': 146.83, 'E3': 164.81, 'F3': 174.61, 'G3': 196.00, 'A3': 220.00, 'C4': 261.63, 'G4': 392.00 };
+
+        function playSound(note, duration = 0.1) {
+            if (!audioCtx || sfxMuted || !noteFrequencies[note]) return;
+            const oscillator = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            oscillator.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            oscillator.type = 'sine';
+            oscillator.frequency.value = noteFrequencies[note];
+            gainNode.gain.setValueAtTime(0.5, audioCtx.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+            oscillator.start(audioCtx.currentTime);
+            oscillator.stop(audioCtx.currentTime + duration);
+        }
+
+        function startBGM() {
+            if (!audioCtx || musicScheduler) return;
+            const melody = [
+                { note: 'C3', duration: 0.4 }, { note: 'E3', duration: 0.4 }, { note: 'G3', duration: 0.4 }, { note: 'E3', duration: 0.4 },
+                { note: 'A2', duration: 0.4 }, { note: 'D3', duration: 0.4 }, { note: 'F3', duration: 0.4 }, { note: 'D3', duration: 0.4 },
+                { note: 'C3', duration: 0.4 }, { note: 'E3', duration: 0.4 }, { note: 'G3', duration: 0.4 }, { note: 'E3', duration: 0.4 },
+                { note: 'G2', duration: 0.4 }, { note: 'C3', duration: 0.4 }, { note: 'E3', duration: 0.4 }, { note: 'C3', duration: 0.4 },
+            ];
+            let noteIndex = 0;
+            const playNextNote = () => {
+                if (!musicMuted) {
+                    const { note, duration } = melody[noteIndex % melody.length];
+                    const osc = audioCtx.createOscillator();
+                    const gain = audioCtx.createGain();
+                    osc.connect(gain);
+                    gain.connect(audioCtx.destination);
+                    osc.type = 'triangle';
+                    osc.frequency.value = noteFrequencies[note];
+                    gain.gain.setValueAtTime(0.0, audioCtx.currentTime);
+                    gain.gain.linearRampToValueAtTime(0.08, audioCtx.currentTime + 0.05);
+                    gain.gain.linearRampToValueAtTime(0.0, audioCtx.currentTime + duration);
+                    osc.start(audioCtx.currentTime);
+                    osc.stop(audioCtx.currentTime + duration);
+                }
+                noteIndex++;
+                musicScheduler = setTimeout(playNextNote, melody[(noteIndex -1) % melody.length].duration * 1000);
+            };
+            playNextNote();
+        }
+
+        function startAudioContext() {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                startBGM();
+            }
+        }
+        
+        // --- Easing Function ---
+        function easeInOutBack(t, b, c, d, s) {
+            if (s == undefined) s = 1.70158;
+            if ((t /= d / 2) < 1) return c / 2 * (t * t * (((s *= (1.525)) + 1) * t - s)) + b;
+            return c / 2 * ((t -= 2) * t * (((s *= (1.525)) + 1) * t + s) + 2) + b;
+        }
+
+        // --- Game Object Classes ---
+        class Block {
+            constructor(x, y, width, height, color) {
+                this.x = x; this.y = y; this.width = width; this.height = height; this.color = color; this.vy = 0;
+            }
+            draw() {
+                ctx.fillStyle = this.color; ctx.fillRect(this.x, this.y, this.width, this.height);
+                ctx.strokeStyle = '#1a202c'; ctx.lineWidth = 2; ctx.strokeRect(this.x, this.y, this.width, this.height);
+            }
+        }
+
+        class SwingingBlock extends Block {
+            constructor(x, y, width, height, color) {
+                super(x, y, width, height, color);
+                this.angle = 0; this.ropeLength = 120; this.pivot = { x: canvas.width / 2, y: 20 }; 
+                this.isFalling = false; this.vx = 0;
+            }
+            update(dt) {
+                const oldX = this.x;
+                this.pivot.y = 20 - cameraY;
+                if (perfectPlacementActive) {
+                    const topOfTower = tower[tower.length - 1];
+                    this.x = topOfTower.x + (topOfTower.width / 2) - (this.width / 2);
+                    this.y = this.pivot.y + this.ropeLength;
+                } else {
+                    swingTime += dt * swingSpeed;
+                    const maxAngle = Math.PI / 4;
+                    this.angle = maxAngle * Math.sin(swingTime);
+                    this.x = this.pivot.x + Math.sin(this.angle) * this.ropeLength - this.width / 2;
+                    this.y = this.pivot.y + Math.cos(this.angle) * this.ropeLength;
+                }
+                if (dt > 0) {
+                    this.vx = (this.x - oldX);
+                }
+            }
+            draw() {
+                if (!this.isFalling) {
+                    ctx.strokeStyle = '#cbd5e0'; ctx.lineWidth = 2; ctx.beginPath();
+                    ctx.moveTo(this.pivot.x, this.pivot.y); ctx.lineTo(this.x + this.width / 2, this.y);
+                    ctx.stroke(); 
+                }
+                super.draw();
+            }
+        }
+
+        // --- Game Logic ---
+        function init() {
+            if (animationFrameId) cancelAnimationFrame(animationFrameId);
+            loadGameData();
+            const container = canvas.parentElement;
+            canvas.width = container.clientWidth; canvas.height = container.clientHeight;
+            tower = [];
+            const base = new Block(canvas.width / 2 - INITIAL_BASE_WIDTH / 2, canvas.height - blockHeight, INITIAL_BASE_WIDTH, blockHeight, '#4a5568');
+            tower.push(base);
+            score = 0; scoreElement.textContent = score;
+            cameraY = 0; perfectPlacementActive = false; hasSurpassedHighscoreLine = false;
+            swingTime = 0; swingSpeed = INITIAL_SWING_SPEED; blockWidth = INITIAL_BASE_WIDTH;
+            blockWidthMultiplier = 1.0;
+            currentXP = 0; level = 1; xpToNextLevel = INITIAL_XP_TO_NEXT_LEVEL * xpMultiplier;
+            attackMultiplier = 1.0; attackUpgrades = startingAttackUpgrades;
+            if (attackUpgrades > 0) {
+                 sword.style.opacity = '1';
+                 sword.style.height = `${30 + attackUpgrades * 5}px`;
+                 if (attackUpgrades > 1) sword.style.boxShadow = `0 0 ${attackUpgrades * 3}px #fff`;
+            } else {
+                sword.style.opacity = '0';
+            }
+            monstersSlainElement.textContent = '0';
+            updateXPBar();
+            updateMonsterVisuals();
+            gameState = 'swinging'; 
+            powerupModal.classList.add('hidden'); 
+            gameOverScreen.classList.add('hidden');
+            storeModal.classList.add('hidden');
+            if (!hasInteracted) instructionOverlay.style.display = 'block';
+            combatWindow.classList.remove('hero-defeated');
+            monster.className = 'monster';
+            spawnNewBlock(); gameLoop();
+        }
+
+        function spawnNewBlock() {
+            const calculatedWidth = blockWidth * blockWidthMultiplier;
+            const cappedWidth = Math.min(calculatedWidth, INITIAL_BASE_WIDTH);
+            const actualWidth = Math.max(MIN_BLOCK_WIDTH, cappedWidth);
+            swingingBlock = new SwingingBlock(0, 0, actualWidth, blockHeight, `hsl(${Math.random() * 360}, 70%, 70%)`);
+            swingingBlock.update(0); gameState = 'swinging';
+        }
+
+        function dropBlock() {
+            if (gameState === 'swinging') {
+                if (!hasInteracted) { startAudioContext(); hasInteracted = true; instructionOverlay.style.display = 'none'; }
+                playSound('C4'); gameState = 'falling'; swingingBlock.isFalling = true; swingingBlock.vy = 2;
+            }
+        }
+
+        function update(dt, time) {
+            if (gameState === 'gameOverAnimation') {
+                const elapsed = time - animStartTime;
+                if (elapsed < animDuration) {
+                    cameraY = easeInOutBack(elapsed, startCameraY, -startCameraY, animDuration);
+                } else {
+                    cameraY = 0; gameState = 'gameOver'; showGameOverUI();
+                }
+                return;
+            }
+            if (gameState !== 'swinging' && gameState !== 'falling') return;
+            if (gameState === 'swinging' && swingingBlock) swingingBlock.update(dt);
+            else if (gameState === 'falling' && swingingBlock) {
+                swingingBlock.vy += GRAVITY;
+                swingingBlock.y += swingingBlock.vy;
+                swingingBlock.x += swingingBlock.vx;
+                if (windDuration > 0) swingingBlock.x += windEffect * WIND_STRENGTH;
+                const topOfTower = tower[tower.length - 1];
+                if (swingingBlock.y + swingingBlock.height >= topOfTower.y) {
+                    const overlap = Math.max(0, Math.min(swingingBlock.x + swingingBlock.width, topOfTower.x + topOfTower.width) - Math.max(swingingBlock.x, topOfTower.x));
+                    if (overlap > 0 || perfectPlacementActive) handleSuccessfulStack(overlap, topOfTower);
+                    else { playSound('C2', 0.5); triggerGameOverAnimation(time); }
+                }
+            }
+        }
+        
+        function handleSuccessfulStack(overlap, topOfTower) {
+            playSound('G4');
+            combatWindow.classList.add('hero-attack');
+            monster.classList.add('monster-hit');
+            setTimeout(() => {
+                combatWindow.classList.remove('hero-attack');
+                monster.classList.remove('monster-hit');
+            }, 400);
+
+            if (windDuration > 0) {
+                windDuration--;
+                if (windDuration === 0) windOverlay.style.opacity = 0;
+            }
+
+            let finalX, finalWidth;
+            if (perfectPlacementActive) {
+                finalWidth = topOfTower.width; finalX = topOfTower.x; perfectPlacementActive = false;
+            } else {
+                finalWidth = overlap; finalX = Math.max(swingingBlock.x, topOfTower.x);
+            }
+            const finalY = topOfTower.y - swingingBlock.height;
+            const finalColor = swingingBlock.color;
+            const newTowerBlock = new Block(finalX, finalY, finalWidth, blockHeight, finalColor);
+            tower.push(newTowerBlock);
+            swingingBlock = null; 
+            const precision = newTowerBlock.width / topOfTower.width;
+            score += Math.round(100 * precision);
+            scoreElement.textContent = score;
+            
+            blockWidth = newTowerBlock.width;
+            addXP(precision, newTowerBlock, topOfTower.width);
+            checkDifficultyIncrease();
+            checkHighscoreLine(newTowerBlock);
+            
+            if (tower.length > 5) cameraY += blockHeight;
+            if (gameState !== 'powerup') spawnNewBlock();
+        }
+
+        function addXP(precision, block, baseWidth) {
+            const thresholds = getPrecisionThresholds(baseWidth);
+            let xpGained = 0;
+            if (precision > thresholds.perfect) xpGained = 10;
+            else if (precision > 0.8) xpGained = 5;
+            else if (precision > 0.6) xpGained = 2;
+            else xpGained = 1;
+            
+            const finalAttack = Math.ceil(xpGained * attackMultiplier);
+            currentXP += finalAttack;
+            showPlacementFeedback(precision, block, finalAttack, thresholds);
+            
+            if (currentXP >= xpToNextLevel) {
+                level++;
+                currentXP = 0; 
+                xpToNextLevel = Math.floor(INITIAL_XP_TO_NEXT_LEVEL * Math.pow(XP_LEVEL_MULTIPLIER, level - 1) * xpMultiplier);
+                gameState = 'powerup';
+                monstersSlainElement.textContent = level - 1;
+                
+                monster.classList.add('monster-dead');
+                setTimeout(() => {
+                    monster.className = 'monster';
+                    updateMonsterVisuals();
+                    showPowerupScreen();
+                }, 500);
+
+            }
+            updateXPBar();
+        }
+
+        function getPrecisionThresholds(baseWidth) {
+            if (blockWidth < 60) return { perfect: 0.85, great: 0.7, good: 0.5 };
+            if (blockWidth < 100) return { perfect: 0.9, great: 0.75, good: 0.55 };
+            return { perfect: 0.95, great: 0.8, good: 0.6 };
+        }
+
+        function checkDifficultyIncrease() {
+            const stackedBlockCount = tower.length - 1;
+            if (stackedBlockCount > 0 && stackedBlockCount % 5 === 0) {
+                monster.classList.add('monster-attack');
+                setTimeout(() => monster.classList.remove('monster-attack'), 400);
+
+                const rand = Math.random();
+                if (rand < 1 / 3) {
+                    blockWidthMultiplier *= BLOCK_NARROW_MULTIPLIER;
+                    showNarrowerBlockFeedback();
+                } else if (rand < 2 / 3) {
+                    windEffect = Math.random() < 0.5 ? 1 : -1;
+                    windDuration = 2;
+                    showWindyFeedback();
+                } else {
+                    swingSpeed += SWING_SPEED_INCREASE_MAJOR;
+                    showSpeedUpFeedback();
+                }
+            }
+        }
+
+        function checkHighscoreLine(block) {
+            const currentHeight = (tower.length - 1);
+            if (!hasSurpassedHighscoreLine && currentHeight > maxHeight) {
+                hasSurpassedHighscoreLine = true;
+                showNewRecordFeedback(block);
+            }
+        }
+
+        function updateXPBar() {
+            const percentage = 100 - (currentXP / xpToNextLevel) * 100;
+            monsterHealthBar.style.width = `${Math.max(0, percentage)}%`;
+            monsterHealthText.textContent = `❤️ MONSTER HP: ${Math.max(0, xpToNextLevel - currentXP)} / ${xpToNextLevel}`;
+        }
+
+        function showPlacementFeedback(precision, block, xpGained, thresholds) {
+            let text = 'Okay'; let color = 'white';
+            if (precision > thresholds.perfect) { text = 'Perfect!'; color = '#FFD700'; }
+            else if (precision > 0.8) { text = 'Great!'; color = '#7CFC00'; }
+            else if (precision > 0.6) { text = 'Good'; color = '#1E90FF'; }
+            
+            feedbackText.textContent = `${text} +${xpGained} ATK`;
+            feedbackText.style.color = color;
+            
+            const screenX = block.x + block.width / 2;
+            const screenY = block.y + cameraY;
+            feedbackText.style.left = `${screenX}px`;
+            feedbackText.style.top = `${screenY}px`;
+            feedbackText.classList.add('animate-feedback');
+            setTimeout(() => feedbackText.classList.remove('animate-feedback'), 1500);
+        }
+
+        function showSpeedUpFeedback() {
+            speedUpText.textContent = 'Speed Up!';
+            speedUpText.style.left = `50%`;
+            speedUpText.style.top = `40%`;
+            speedUpText.classList.add('animate-feedback');
+            setTimeout(() => speedUpText.classList.remove('animate-feedback'), 1500);
+        }
+
+        function showNarrowerBlockFeedback() {
+            narrowerBlockText.textContent = 'Narrower Hanging Block!';
+            narrowerBlockText.style.left = `50%`;
+            narrowerBlockText.style.top = `40%`;
+            narrowerBlockText.classList.add('animate-feedback');
+            setTimeout(() => narrowerBlockText.classList.remove('animate-feedback'), 1500);
+        }
+        
+        function showWindyFeedback() {
+            windyText.textContent = 'Windy!';
+            windyText.style.left = `50%`;
+            windyText.style.top = `40%`;
+            windyText.classList.add('animate-feedback');
+            
+            windOverlay.innerHTML = '';
+            for (let i = 0; i < 10; i++) {
+                const line = document.createElement('div');
+                line.className = 'wind-line';
+                line.style.top = `${Math.random() * 100}%`;
+                line.style.animationDelay = `${Math.random()}s`;
+                windOverlay.appendChild(line);
+            }
+            windOverlay.className = windEffect > 0 ? 'wind-right' : 'wind-left';
+            windOverlay.style.opacity = 1;
+
+            setTimeout(() => windyText.classList.remove('animate-feedback'), 1500);
+        }
+
+        function showNewRecordFeedback(block) {
+            newRecordText.textContent = 'New Record!';
+            const screenX = block.x + block.width / 2;
+            const screenY = block.y + cameraY - 30;
+            newRecordText.style.left = `${screenX}px`;
+            newRecordText.style.top = `${screenY}px`;
+            newRecordText.classList.add('animate-feedback');
+            setTimeout(() => newRecordText.classList.remove('animate-feedback'), 1500);
+        }
+
+
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.save();
+            ctx.translate(0, cameraY);
+
+            if (swingingBlock) swingingBlock.draw();
+            tower.forEach(block => block.draw());
+
+            if (maxHeight > 0) {
+                const lineY = canvas.height - (maxHeight * blockHeight) - blockHeight;
+                ctx.beginPath();
+                ctx.setLineDash([5, 10]);
+                ctx.moveTo(0, lineY);
+                ctx.lineTo(canvas.width, lineY);
+                ctx.strokeStyle = '#FFD700';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+                ctx.setLineDash([]);
+            }
+
+            ctx.restore();
+        }
+        
+        function triggerGameOverAnimation(time) {
+            gameState = 'gameOverAnimation'; animStartTime = time; startCameraY = cameraY;
+            monster.classList.add('monster-slay');
+            combatWindow.classList.add('hero-defeated');
+            saveGameData();
+        }
+
+        function showGameOverUI() {
+            finalScore.textContent = score; 
+            if (score > highScore || (tower.length - 1) > maxHeight) {
+                newRecordMessage.classList.remove('hidden');
+            } else {
+                newRecordMessage.classList.add('hidden');
+            }
+            coinsEarned.textContent = Math.floor(score / 10 * coinMultiplier);
+            gameOverScreen.classList.remove('hidden'); 
+            gameOverScreen.classList.add('flex');
+        }
+
+        function loadGameData() {
+            highScore = parseInt(localStorage.getItem('rogueliteStacker_highScore')) || 0;
+            maxHeight = parseInt(localStorage.getItem('rogueliteStacker_maxHeight')) || 0;
+            totalCoins = parseInt(localStorage.getItem('rogueliteStacker_totalCoins')) || 0;
+            musicMuted = localStorage.getItem('rogueliteStacker_musicMuted') === 'true';
+            sfxMuted = localStorage.getItem('rogueliteStacker_sfxMuted') === 'true';
+            xpMultiplier = parseFloat(localStorage.getItem('rogueliteStacker_xpMultiplier')) || 1.0;
+            startingAttackUpgrades = parseInt(localStorage.getItem('rogueliteStacker_startingAttack')) || 0;
+            coinMultiplier = parseFloat(localStorage.getItem('rogueliteStacker_coinMultiplier')) || 1.0;
+            
+            highScoreElement.textContent = highScore;
+            maxHeightElement.textContent = maxHeight;
+            coinsElement.textContent = totalCoins;
+            musicToggleButton.textContent = `Music: ${musicMuted ? 'OFF' : 'ON'}`;
+            sfxToggleButton.textContent = `SFX: ${sfxMuted ? 'OFF' : 'ON'}`;
+        }
+
+        function saveGameData() {
+            const currentHeight = tower.length - 1;
+            if (score > highScore) {
+                highScore = score;
+                localStorage.setItem('rogueliteStacker_highScore', highScore);
+            }
+            if (currentHeight > maxHeight) {
+                localStorage.setItem('rogueliteStacker_maxHeight', currentHeight);
+            }
+            const earned = Math.floor(score / 10 * coinMultiplier);
+            totalCoins += earned;
+            localStorage.setItem('rogueliteStacker_totalCoins', totalCoins);
+        }
+
+        function updateMonsterVisuals() {
+            const monsterTiers = ['#f56565', '#dd6b20', '#38a169', '#805ad5', '#d53f8c'];
+            const tierIndex = (level - 1) % monsterTiers.length;
+            monster.style.backgroundColor = monsterTiers[tierIndex];
+            const scale = 1 + (level - 1) * 0.1;
+            monster.style.transform = `scale(${scale})`;
+        }
+
+        let lastTime = 0;
+        function gameLoop(timestamp = 0) {
+            const dt = (timestamp - lastTime) / 1000;
+            lastTime = timestamp;
+            if (gameState !== 'gameOver') {
+                update(dt || 0, timestamp); draw();
+                animationFrameId = requestAnimationFrame(gameLoop);
+            }
+        }
+
+        // --- Power-up Logic ---
+        const allPowerups = [
+            { id: 'slowSwing', text: 'Slower Swing', apply: () => { swingSpeed *= 0.8; } },
+            { id: 'wideBlock', text: '📏 Wider Hanging Block', apply: () => { blockWidthMultiplier *= 1.15; } },
+            { id: 'wideBase', text: '📏 Wider Tower Base', apply: () => { 
+                const topOfTower = tower[tower.length-1];
+                const newBase = new Block(topOfTower.x - 10, topOfTower.y, topOfTower.width + 20, blockHeight, '#63b3ed');
+                tower.push(newBase);
+                blockWidth = newBase.width;
+            }},
+            { id: 'increaseAttack', text: '⚔️ Increase Attack', apply: () => { 
+                attackMultiplier += 0.2;
+                attackUpgrades++;
+                sword.style.opacity = '1';
+                sword.style.height = `${30 + attackUpgrades * 5}px`;
+                if (attackUpgrades > 1) {
+                    sword.style.boxShadow = `0 0 ${attackUpgrades * 3}px #fff`;
+                }
+            }},
+            { id: 'scoreBonus', text: 'Score Bonus', apply: () => { score += 500; scoreElement.textContent = score; } },
+            { id: 'perfectPlacement', text: '✨ Perfect Placement', apply: () => { perfectPlacementActive = true; } }
+        ];
+
+        function showPowerupScreen() {
+            const shuffled = [...allPowerups].sort(() => 0.5 - Math.random());
+            const selectedPowerups = shuffled.slice(0, 3);
+            powerupOptionsContainer.innerHTML = '';
+            selectedPowerups.forEach(powerup => {
+                const button = document.createElement('button');
+                button.className = 'w-full p-3 bg-blue-600 text-white rounded-lg powerup-btn text-sm';
+                button.textContent = powerup.text;
+                button.onclick = () => selectPowerup(powerup);
+                powerupOptionsContainer.appendChild(button);
+            });
+            powerupModal.classList.remove('hidden'); powerupModal.classList.add('flex');
+        }
+        
+        function selectPowerup(powerup) {
+            powerup.apply();
+            powerupModal.classList.add('hidden'); powerupModal.classList.remove('flex');
+            spawnNewBlock();
+        }
+
+        // --- Store Logic ---
+        const storePerks = {
+            monsterBane: {
+                name: "👿 Monster's Bane",
+                description: "Permanently reduce monster HP by 5%.",
+                baseCost: 100,
+                costMultiplier: 1.5,
+                purchase: () => {
+                    xpMultiplier *= 0.95;
+                    localStorage.setItem('rogueliteStacker_xpMultiplier', xpMultiplier);
+                }
+            },
+            warriorStart: {
+                name: "⚔️ Warrior's Start",
+                description: "Start each run with an upgraded sword.",
+                baseCost: 200,
+                costMultiplier: 2,
+                purchase: () => {
+                    startingAttackUpgrades++;
+                    localStorage.setItem('rogueliteStacker_startingAttack', startingAttackUpgrades);
+                }
+            },
+            coinFinder: {
+                name: "🪙 Coin Finder",
+                description: "Permanently increase coins earned by 10%.",
+                baseCost: 150,
+                costMultiplier: 1.8,
+                purchase: () => {
+                    coinMultiplier += 0.1;
+                    localStorage.setItem('rogueliteStacker_coinMultiplier', coinMultiplier);
+                }
+            }
+        };
+
+        function openStore() {
+            gameOverScreen.classList.add('hidden');
+            storeModal.classList.remove('hidden');
+            storeModal.classList.add('flex');
+            populateStore();
+        }
+
+        function populateStore() {
+            storeItems.innerHTML = '';
+            for (const key in storePerks) {
+                const perk = storePerks[key];
+                let level = 0;
+                if (key === 'monsterBane') level = Math.round((1 - xpMultiplier) / 0.05);
+                else if (key === 'warriorStart') level = startingAttackUpgrades;
+                else if (key === 'coinFinder') level = Math.round((coinMultiplier - 1) / 0.1);
+
+                const cost = Math.floor(perk.baseCost * Math.pow(perk.costMultiplier, level));
+
+                const itemDiv = document.createElement('div');
+                itemDiv.className = 'bg-gray-700 p-2 rounded flex justify-between items-center';
+                
+                const textDiv = document.createElement('div');
+                textDiv.className = 'text-left flex-grow min-w-0';
+                textDiv.innerHTML = `<p>${perk.name} (Lvl ${level})</p><p class="text-gray-400 text-xs">${perk.description}</p>`;
+                
+                const buyButton = document.createElement('button');
+                buyButton.className = 'store-btn bg-green-600 px-3 py-1 rounded ml-2 flex-shrink-0';
+                buyButton.textContent = `Buy (${cost} 🪙)`;
+                buyButton.disabled = totalCoins < cost;
+                buyButton.onclick = () => {
+                    totalCoins -= cost;
+                    localStorage.setItem('rogueliteStacker_totalCoins', totalCoins);
+                    coinsElement.textContent = totalCoins;
+                    perk.purchase();
+                    populateStore();
+                };
+
+                itemDiv.appendChild(textDiv);
+                itemDiv.appendChild(buyButton);
+                storeItems.appendChild(itemDiv);
+            }
+        }
+
+        // --- Event Listeners ---
+        function handleInput() {
+             if (gameState === 'swinging') dropBlock();
+        }
+        canvas.addEventListener('mousedown', handleInput);
+        canvas.addEventListener('touchstart', (e) => { e.preventDefault(); handleInput(); });
+        window.addEventListener('keydown', (e) => { if (e.code === 'Space') handleInput(); });
+        restartButton.addEventListener('click', init);
+        playAgainButton.addEventListener('click', init);
+        storeButton.addEventListener('click', openStore);
+        
+        musicToggleButton.addEventListener('click', () => {
+            musicMuted = !musicMuted;
+            musicToggleButton.textContent = `Music: ${musicMuted ? 'OFF' : 'ON'}`;
+            localStorage.setItem('rogueliteStacker_musicMuted', musicMuted);
+        });
+
+        sfxToggleButton.addEventListener('click', () => {
+            sfxMuted = !sfxMuted;
+            sfxToggleButton.textContent = `SFX: ${sfxMuted ? 'OFF' : 'ON'}`;
+            localStorage.setItem('rogueliteStacker_sfxMuted', sfxMuted);
+        });
+
+        window.addEventListener('resize', init);
+        init();
+    };
+    </script>
+</body>
+</html>
